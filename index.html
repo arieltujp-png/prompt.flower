@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>虛擬標準化病人模擬訓練系統 - 案例：阿花</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- Chosen Palette: Clinical Calm (Slate, Emerald, Rose, Amber for alerts) -->
+    <!-- Application Structure Plan: The SPA is structured as a "Simulation Control Dashboard". Since the source text is a prompt template for an AI standardized patient, mirroring it exactly would just be a wall of text. Instead, this dashboard reorganizes the information logically: 1. Patient Profile (context), 2. Dynamic Vitals Monitor (visualizing the hidden BP and SpO2 clues using Chart.js), 3. Gating & Interference Mechanics (interactive cards to explore triggers), 4. Roleplay & Feedback Rules (tabbed interface). 5. Gemini Integration: Added a simulation chat interface that calls Gemini-2.5-Flash to roleplay as the patient and an AI-powered feedback generator. -->
+    <!-- Visualization & Content Choices: 
+         - Patient Profile -> Inform -> Grid layout with emojis -> Clear, scannable data.
+         - Vitals (BP 170/90, SpO2 88%, RR 30) -> Inform/Change -> Chart.js Line Chart -> Shows the deterioration of the patient over time.
+         - Gating/Interference Clues -> Organize/Interact -> Interactive Flip/Reveal Cards.
+         - Gemini API -> Interaction -> Added a chat box to talk to the "Patient" (LLM) and a feedback button.
+    -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f8fafc; /* slate-50 */
+        }
+        
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 800px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 350px;
+            max-height: 400px;
+        }
+
+        @media (max-width: 768px) {
+            .chart-container {
+                height: 250px;
+            }
+        }
+
+        .perspective {
+            perspective: 1000px;
+        }
+        .transform-style-3d {
+            transform-style: preserve-3d;
+            transition: transform 0.5s;
+        }
+        .rotate-y-180 {
+            transform: rotateY(180deg);
+        }
+        .backface-hidden {
+            backface-visibility: hidden;
+        }
+
+        /* Loading spinner */
+        .spinner {
+            border: 2px solid #f3f3f3;
+            border-top: 2px solid #10b981;
+            border-radius: 50%;
+            width: 16px;
+            height: 16px;
+            animation: spin 1s linear infinite;
+            display: inline-block;
+            margin-right: 8px;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased p-4 md:p-8">
+
+    <div class="max-w-6xl mx-auto space-y-8">
+        
+        <!-- Header -->
+        <header class="bg-white rounded-xl shadow-sm p-6 border-l-8 border-emerald-500">
+            <h1 class="text-3xl font-bold text-slate-800 tracking-tight">🩺 虛擬標準化病人 (SP) 模擬教案面板</h1>
+            <p class="mt-2 text-slate-600">
+                本儀表板結合了 Gemini AI 臨床決策功能。學生可以模擬評估「阿花」，並透過 AI 獲取即時的臨床反應與教學回饋。
+            </p>
+        </header>
+
+        <!-- Section 1: Patient Profile -->
+        <section class="bg-white rounded-xl shadow-sm p-6">
+            <h2 class="text-2xl font-bold border-b border-slate-200 pb-2 mb-4 text-emerald-700">👤 病患基本資料 (Patient Profile)</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div class="bg-slate-50 p-4 rounded-lg border border-slate-100">
+                    <span class="text-xl">👩</span> <span class="font-semibold text-slate-500">姓名/年齡：</span>
+                    <p class="text-lg font-bold">阿花 / 58歲 (女)</p>
+                </div>
+                <div class="bg-slate-50 p-4 rounded-lg border border-slate-100">
+                    <span class="text-xl">🏥</span> <span class="font-semibold text-slate-500">單位：</span>
+                    <p class="text-lg font-bold">ICU (加護病房)</p>
+                </div>
+                <div class="bg-rose-50 p-4 rounded-lg border border-rose-100">
+                    <span class="text-xl">😟</span> <span class="font-semibold text-rose-500">情緒狀態：</span>
+                    <p class="text-lg font-bold text-rose-700">焦慮、疼痛、虛弱</p>
+                </div>
+                <div class="bg-amber-50 p-4 rounded-lg border border-amber-100 md:col-span-2 lg:col-span-3">
+                    <span class="text-xl">🗣️</span> <span class="font-semibold text-amber-700">主訴：</span>
+                    <p class="text-xl font-bold text-amber-800 mt-1">「護理師，我現在左後腰好痛，沒辦法動...」</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- Gemini Interactive Simulation -->
+        <section class="bg-white rounded-xl shadow-sm p-6 border-t-4 border-emerald-400">
+            <h2 class="text-2xl font-bold border-b border-slate-200 pb-2 mb-4 text-emerald-700">✨ AI 模擬對話與分析</h2>
+            <p class="mb-4 text-slate-600">在此輸入您想對病人說的話或進行的評估。Gemini 將扮演「阿花」回應，並在對話結束後提供專業分析。</p>
+            
+            <div class="flex flex-col h-96 border border-slate-200 rounded-lg overflow-hidden bg-slate-50 mb-4">
+                <div id="chatHistory" class="flex-1 p-4 overflow-y-auto space-y-3">
+                    <div class="bg-emerald-100 p-3 rounded-lg max-w-[80%] self-start text-sm">
+                        <b>阿花：</b>護理師...我真的很不舒服...（呻吟）
+                    </div>
+                </div>
+                <div class="p-4 bg-white border-t border-slate-200 flex space-x-2">
+                    <input type="text" id="userInput" placeholder="輸入對話內容..." class="flex-1 border rounded px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <button onclick="sendChatMessage()" id="sendBtn" class="bg-emerald-500 text-white px-4 py-2 rounded text-sm hover:bg-emerald-600 transition flex items-center">
+                        ✨ 送出
+                    </button>
+                </div>
+            </div>
+
+            <div class="flex flex-col md:flex-row gap-4">
+                <button onclick="generateFeedback()" id="feedbackBtn" class="flex-1 bg-purple-600 text-white px-6 py-3 rounded-lg font-bold hover:bg-purple-700 transition shadow-md">
+                    ✨ 產出 AI 臨床表現回饋報告
+                </button>
+                <button onclick="clearChat()" class="px-6 py-3 border border-slate-300 rounded-lg text-slate-500 hover:bg-slate-100 transition">
+                    重新開始模擬
+                </button>
+            </div>
+
+            <!-- Feedback Result Container -->
+            <div id="feedbackResult" class="hidden mt-6 p-6 bg-purple-50 border-2 border-purple-200 rounded-xl">
+                <div class="flex items-center mb-4">
+                    <span class="text-2xl mr-2">📊</span>
+                    <h3 class="text-xl font-bold text-purple-800">AI 教學回饋報告</h3>
+                </div>
+                <div id="feedbackContent" class="text-slate-700 space-y-4 whitespace-pre-wrap leading-relaxed"></div>
+            </div>
+        </section>
+
+        <!-- Section 2: Vitals Visualization -->
+        <section class="bg-white rounded-xl shadow-sm p-6">
+            <div class="flex flex-col md:flex-row justify-between items-start md:items-center border-b border-slate-200 pb-2 mb-4">
+                <h2 class="text-2xl font-bold text-emerald-700">📈 隱藏生理徵象軌跡</h2>
+                <div class="mt-2 md:mt-0 space-x-2">
+                    <button onclick="updateChart('baseline')" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 rounded text-sm font-semibold transition">顯示初始平穩期</button>
+                    <button onclick="updateChart('crisis')" class="px-4 py-2 bg-rose-500 hover:bg-rose-600 text-white rounded text-sm font-semibold transition">顯示發作期 (Gating)</button>
+                </div>
+            </div>
+            <div class="chart-container">
+                <canvas id="vitalsChart"></canvas>
+            </div>
+        </section>
+
+        <!-- Section 3: Gating & Interference Cards -->
+        <section class="bg-white rounded-xl shadow-sm p-6">
+            <h2 class="text-2xl font-bold border-b border-slate-200 pb-2 mb-4 text-emerald-700">🔒 預設腳本線索 (Gating & Interference)</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6" id="cards-container">
+                <!-- Cards injected by JS -->
+            </div>
+        </section>
+
+        <!-- Section 4: Roleplay & Rules -->
+        <section class="bg-white rounded-xl shadow-sm p-6">
+            <div class="border-b border-slate-200 mb-4">
+                <nav class="-mb-px flex space-x-8" id="tabs">
+                    <button onclick="switchTab('interaction')" class="tab-btn border-emerald-500 text-emerald-600 whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm" data-target="panel-interaction">💬 基礎互動規則</button>
+                    <button onclick="switchTab('roles')" class="tab-btn border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-300 whitespace-nowrap py-4 px-1 border-b-2 font-medium text-sm" data-target="panel-roles">🎭 多角色模式</button>
+                </nav>
+            </div>
+
+            <div id="panel-interaction" class="tab-panel space-y-4">
+                <div class="bg-slate-50 p-4 rounded border border-slate-200 text-sm">
+                    <ul class="list-disc pl-5 text-slate-600 space-y-1">
+                        <li>病人回應需符合生理狀態（如：短句、喘、停頓）。</li>
+                        <li>嚴格遵守 Gating 規則：未詢問不主動揭露關鍵數據。</li>
+                    </ul>
+                </div>
+            </div>
+
+            <div id="panel-roles" class="tab-panel hidden space-y-4">
+                <div class="flex items-start bg-purple-50 p-3 rounded border border-purple-100">
+                    <div class="text-2xl mr-3">👩‍⚕️</div>
+                    <div>
+                        <h4 class="font-bold text-purple-800">護理長角色</h4>
+                        <p class="text-sm text-purple-600 mt-1"><span class="font-semibold">觸發條件：</span>學生表示「我也不知道怎麼辦」</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- JavaScript Logic -->
+    <script>
+        const apiKey = "";
+        let chatContext = [
+            { role: "user", parts: [{ text: "請扮演一位標準化病人阿花。妳58歲，在ICU，因為左輸尿管結石入院，現在感到左後腰劇痛，且有高血壓與糖尿病病史。規則：1. 回話要短促、表現出疼痛與喘息。2. 除非我問妳血壓、頭痛或尿量，否則不要主動講。如果問尿量，才說尿尿粉紅色。如果問血壓，才說有高血壓。3. 說話風格要像一個焦慮的長輩。現在開始模擬。" }] }
+        ];
+
+        // --- Gemini Chat Logic ---
+        async function callGemini(query, systemPrompt = "") {
+            const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            
+            let retries = 0;
+            const maxRetries = 5;
+            
+            while (retries < maxRetries) {
+                try {
+                    const payload = {
+                        contents: chatContext.concat([{ role: "user", parts: [{ text: query }] }])
+                    };
+                    if (systemPrompt) {
+                        payload.systemInstruction = { parts: [{ text: systemPrompt }] };
+                    }
+
+                    const response = await fetch(endpoint, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    const result = await response.json();
+                    return result.candidates?.[0]?.content?.parts?.[0]?.text;
+                } catch (error) {
+                    retries++;
+                    await new Promise(r => setTimeout(r, Math.pow(2, retries) * 1000));
+                }
+            }
+            throw new Error("無法連結 AI，請稍後再試。");
+        }
+
+        async function sendChatMessage() {
+            const input = document.getElementById('userInput');
+            const btn = document.getElementById('sendBtn');
+            const history = document.getElementById('chatHistory');
+            const text = input.value.trim();
+            if (!text) return;
+
+            // Add user bubble
+            history.innerHTML += `<div class="bg-white border border-slate-200 p-3 rounded-lg max-w-[80%] self-end text-sm ml-auto"><b>學生：</b>${text}</div>`;
+            input.value = '';
+            btn.disabled = true;
+            btn.innerHTML = `<span class="spinner"></span> 處理中...`;
+
+            try {
+                const aiResponse = await callGemini(text);
+                chatContext.push({ role: "user", parts: [{ text: text }] });
+                chatContext.push({ role: "model", parts: [{ text: aiResponse }] });
+                
+                history.innerHTML += `<div class="bg-emerald-100 p-3 rounded-lg max-w-[80%] self-start text-sm"><b>阿花：</b>${aiResponse}</div>`;
+                history.scrollTop = history.scrollHeight;
+            } catch (e) {
+                history.innerHTML += `<div class="bg-red-50 p-3 rounded-lg text-red-500 text-sm">錯誤：${e.message}</div>`;
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `✨ 送出`;
+            }
+        }
+
+        async function generateFeedback() {
+            const btn = document.getElementById('feedbackBtn');
+            const resultBox = document.getElementById('feedbackResult');
+            const content = document.getElementById('feedbackContent');
+            
+            btn.disabled = true;
+            btn.innerHTML = `<span class="spinner"></span> 分析對話中...`;
+            resultBox.classList.remove('hidden');
+            content.innerHTML = "正在分析您的評估邏輯與對話技巧，請稍候...";
+
+            const prompt = "基於以上的對話紀錄，請對這名護理學生的表現進行評估。重點在於：1. 學生是否有主動詢問到關鍵數據（血氧、血壓、尿液顏色）？ 2. 對病患情緒是否有適當安撫？ 3. 是否展現了急迫性處置的判斷力？請用繁體中文列出『✅ 做得好的地方』與『🔧 改進建議』。";
+            
+            try {
+                const feedback = await callGemini(prompt);
+                content.innerText = feedback;
+            } catch (e) {
+                content.innerText = "無法生成報告：" + e.message;
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = `✨ 產出 AI 臨床表現回饋報告`;
+            }
+        }
+
+        function clearChat() {
+            document.getElementById('chatHistory').innerHTML = `<div class="bg-emerald-100 p-3 rounded-lg max-w-[80%] self-start text-sm"><b>阿花：</b>護理師...我真的很不舒服...（呻吟）</div>`;
+            document.getElementById('feedbackResult').classList.add('hidden');
+            chatContext = [{ role: "user", parts: [{ text: "請扮演一位標準化病人阿花。58歲，ICU，左輸尿管結石，高血壓病史。現在劇痛。回話短促疼痛。規則：沒問不准講血壓或尿。問尿才說粉紅色。" }] }];
+        }
+
+        // --- 1. Chart.js Logic ---
+        const ctx = document.getElementById('vitalsChart').getContext('2d');
+        const baselineData = {
+            labels: ['T-15m', 'T-10m', 'T-5m', '現在'],
+            datasets: [
+                { label: '收縮壓', data: [135, 138, 140, 145], borderColor: '#f43f5e', tension: 0.3, yAxisID: 'y' },
+                { label: '血氧 SpO2', data: [98, 97, 96, 95], borderColor: '#0ea5e9', tension: 0.3, yAxisID: 'y1' }
+            ]
+        };
+        const crisisData = {
+            labels: ['T-15m', 'T-10m', 'T-5m', '現在'],
+            datasets: [
+                { label: '收縮壓', data: [135, 145, 160, 170], borderColor: '#e11d48', tension: 0.3, yAxisID: 'y' },
+                { label: '血氧 SpO2', data: [98, 95, 90, 88], borderColor: '#0284c7', tension: 0.3, yAxisID: 'y1' }
+            ]
+        };
+        const vitalsChart = new Chart(ctx, {
+            type: 'line',
+            data: baselineData,
+            options: { responsive: true, maintainAspectRatio: false, scales: { y: { position: 'left' }, y1: { position: 'right' } } }
+        });
+        function updateChart(state) {
+            vitalsChart.data = state === 'crisis' ? crisisData : baselineData;
+            vitalsChart.update();
+        }
+
+        // --- 2. Static Cards ---
+        const cardData = [
+            { title: '隱藏生理徵象', trigger: '評估血氧 / 呼吸', response: '血氧88%，呼吸30次/分', color: 'emerald' },
+            { title: '隱藏病史', trigger: '詢問血壓高或頭痛', response: '「我有高血壓啊」', color: 'emerald' },
+            { title: '干擾線索', trigger: '詢問胸悶原因', response: '「我想我兒子...」', color: 'amber' }
+        ];
+        const container = document.getElementById('cards-container');
+        cardData.forEach(card => {
+            container.innerHTML += `
+                <div class="perspective h-32 cursor-pointer" onclick="this.querySelector('.transform-style-3d').classList.toggle('rotate-y-180')">
+                    <div class="transform-style-3d relative w-full h-full rounded-xl border-2 border-${card.color}-400">
+                        <div class="backface-hidden absolute w-full h-full bg-white flex flex-col items-center justify-center p-4">
+                            <h3 class="font-bold text-slate-700">${card.title}</h3>
+                        </div>
+                        <div class="backface-hidden rotate-y-180 absolute w-full h-full bg-slate-50 flex flex-col justify-center p-4 text-xs">
+                            <p><b>觸發：</b>${card.trigger}</p>
+                            <p class="text-rose-600"><b>回應：</b>${card.response}</p>
+                        </div>
+                    </div>
+                </div>
+            `;
+        });
+
+        function switchTab(tabId) {
+            document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+            document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('border-emerald-500', 'text-emerald-600'));
+            document.getElementById(`panel-${tabId}`).classList.remove('hidden');
+            document.querySelector(`[data-target="panel-${tabId}"]`).classList.add('border-emerald-500', 'text-emerald-600');
+        }
+
+        // Handle Enter key for chat
+        document.getElementById('userInput').addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') sendChatMessage();
+        });
+    </script>
+</body>
+</html>
